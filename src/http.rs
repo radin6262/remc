@@ -8,7 +8,7 @@ use std::time::Duration;
 
 pub fn client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
-        .user_agent("SingleMC/0.1")
+        .user_agent("remc/0.1")
         .connect_timeout(Duration::from_secs(20))
         .timeout(Duration::from_secs(1800))
         .build()

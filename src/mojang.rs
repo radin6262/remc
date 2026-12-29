@@ -247,7 +247,7 @@ fn rule_matches(r: &Rule) -> bool {
     }
     if let Some(features) = &r.features {
         for (k, v) in features {
-            // SingleMC does not enable demo mode or custom resolution features here.
+            // remc does not enable demo mode or custom resolution features here.
             let actual = false;
             let _ = k;
             if actual != *v {

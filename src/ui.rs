@@ -11,6 +11,8 @@ use crate::app::{
 use crate::instances::{Instance, LoaderKind};
 use crate::modrinth;
 
+mod prism;
+
 // Pandora Launcher palette (gpui-component "Default Dark" theme).
 pub const BG: Color32 = Color32::from_rgb(10, 10, 10);
 pub const BG_ELEVATED: Color32 = Color32::from_rgb(23, 23, 23);
@@ -679,17 +681,7 @@ fn java_label(app: &App, path: &str) -> String {
 // ---------- main draw ----------
 
 pub fn draw(ctx: &egui::Context, app: &mut App) {
-    status_bar(ctx, app);
-    sidebar(ctx, app);
-    if app.explore_open {
-        explore_page(ctx, app);
-    } else if app.selected.is_some() {
-        central(ctx, app);
-    } else {
-        instances_page(ctx, app);
-    }
-    dialogs(ctx, app);
-    tasks_popup(ctx, app);
+    prism::draw(ctx, app);
 }
 
 fn status_bar(ctx: &egui::Context, app: &mut App) {
@@ -886,7 +878,7 @@ fn sidebar(ctx: &egui::Context, app: &mut App) {
                     ui.painter().text(
                         hrect.left_center() + egui::vec2(46.0, 0.0),
                         Align2::LEFT_CENTER,
-                        "SingleMC",
+                        "remc",
                         FontId::proportional(16.5),
                         TEXT,
                     );
@@ -978,7 +970,9 @@ fn loader_text(inst: &Instance) -> String {
 }
 
 fn mod_loader_label(inst: &Instance) -> &'static str {
-    if inst.is_quilt() {
+    if inst.is_horizon() {
+        "Horizon"
+    } else if inst.is_quilt() {
         "Quilt"
     } else if inst.is_neoforge() {
         "NeoForge"
@@ -2675,16 +2669,18 @@ fn modpack_dialog(ctx: &egui::Context, app: &mut App, d: &mut ModpackDialog) {
 fn dialogs(ctx: &egui::Context, app: &mut App) {
     match app.dialog.clone() {
         Dialog::None => {}
-        Dialog::Create(mut d) => create_dialog(ctx, app, &mut d),
+        Dialog::Create(mut d) => prism::create_dialog(ctx, app, &mut d),
         Dialog::ModFile(mut d) => mod_file_dialog(ctx, app, &mut d),
         Dialog::Modpack(mut d) => modpack_dialog(ctx, app, &mut d),
-        Dialog::GlobalSettings(mut s) => settings_dialog(ctx, app, &mut s),
+        Dialog::GlobalSettings(mut s) => prism::settings_dialog(ctx, app, &mut s),
+        Dialog::Export(mut d) => prism::export_dialog(ctx, app, &mut d),
+        Dialog::About => prism::about_dialog(ctx, app),
         Dialog::Accounts {
             mut input,
             mut editing,
             mut error,
-        } => accounts_dialog(ctx, app, &mut input, &mut editing, &mut error),
-        Dialog::InstanceSettings(mut dlg) => instance_settings_dialog(ctx, app, &mut dlg),
+        } => prism::accounts_dialog(ctx, app, &mut input, &mut editing, &mut error),
+        Dialog::InstanceSettings(mut dlg) => prism::instance_settings_dialog(ctx, app, &mut dlg),
         Dialog::Delete { key } => delete_dialog(ctx, app, &key),
         Dialog::DeleteWorld { key, name, dir } => delete_world_dialog(ctx, app, &key, &name, &dir),
         Dialog::CrashReport {
@@ -2746,6 +2742,7 @@ fn create_dialog(ctx: &egui::Context, app: &mut App, d: &mut CreateDialog) {
                                 LoaderKind::Fabric,
                                 LoaderKind::Quilt,
                                 LoaderKind::NeoForge,
+                                LoaderKind::Horizon,
                             ] {
                                 if ui.selectable_label(d.loader == l, l.label()).clicked() {
                                     d.loader = l;
@@ -2839,6 +2836,7 @@ fn create_dialog(ctx: &egui::Context, app: &mut App, d: &mut CreateDialog) {
                         LoaderKind::Fabric => format!("{}  with  Fabric loader", d.version),
                         LoaderKind::Quilt => format!("{}  with  Quilt loader", d.version),
                         LoaderKind::NeoForge => format!("{}  with  NeoForge", d.version),
+                        LoaderKind::Horizon => "Horizon Nightly  (offline)".to_string(),
                     }
                 };
                 ui.label(RichText::new(format!("Selected: {sel}")).size(13.0).color(TEXT_SOFT));
@@ -3395,6 +3393,7 @@ fn instance_settings_dialog(ctx: &egui::Context, app: &mut App, dlg: &mut Instan
                                             LoaderKind::Fabric,
                                             LoaderKind::Quilt,
                                             LoaderKind::NeoForge,
+                                            LoaderKind::Horizon,
                                         ] {
                                             if ui.selectable_label(dlg.loader == l, l.label()).clicked() {
                                                 dlg.loader = l;
@@ -3414,6 +3413,9 @@ fn instance_settings_dialog(ctx: &egui::Context, app: &mut App, dlg: &mut Instan
                             }
                             LoaderKind::NeoForge => {
                                 format!("{}  with  NeoForge (newest version)", dlg.mc_version)
+                            }
+                            LoaderKind::Horizon => {
+                                "Horizon Nightly  (offline, latest build)".to_string()
                             }
                         };
                         ui.label(

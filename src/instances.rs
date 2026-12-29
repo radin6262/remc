@@ -10,6 +10,7 @@ pub enum LoaderKind {
     Fabric,
     Quilt,
     NeoForge,
+    Horizon,
 }
 
 impl LoaderKind {
@@ -19,6 +20,7 @@ impl LoaderKind {
             LoaderKind::Fabric => "Fabric",
             LoaderKind::Quilt => "Quilt",
             LoaderKind::NeoForge => "NeoForge",
+            LoaderKind::Horizon => "Horizon",
         }
     }
 }
@@ -39,6 +41,8 @@ pub struct Instance {
     pub quilt_loader: String,
     /// Empty unless the instance uses NeoForge.
     pub neoforge_version: String,
+    /// Empty unless the instance uses Horizon. Holds the Horizon build name.
+    pub horizon_version: String,
     pub jvm_args: String,
     pub game_args: String,
     /// Empty = use the global Java.
@@ -76,6 +80,10 @@ impl Instance {
         !self.neoforge_version.is_empty()
     }
 
+    pub fn is_horizon(&self) -> bool {
+        !self.horizon_version.is_empty()
+    }
+
     /// True when the instance can load mods.
     pub fn is_modded(&self) -> bool {
         self.is_fabric() || self.is_quilt() || self.is_neoforge()
@@ -88,6 +96,8 @@ impl Instance {
             LoaderKind::Quilt
         } else if self.is_neoforge() {
             LoaderKind::NeoForge
+        } else if self.is_horizon() {
+            LoaderKind::Horizon
         } else {
             LoaderKind::Vanilla
         }
@@ -97,7 +107,9 @@ impl Instance {
         if self.mc_version.is_empty() {
             return "Version not selected".to_string();
         }
-        if self.is_fabric() {
+        if self.is_horizon() {
+            format!("Horizon {}  |  Minecraft {}  |  Offline", self.horizon_version, self.mc_version)
+        } else if self.is_fabric() {
             format!("Minecraft {}  |  Fabric loader {}", self.mc_version, self.fabric_loader)
         } else if self.is_quilt() {
             format!("Minecraft {}  |  Quilt loader {}", self.mc_version, self.quilt_loader)
@@ -135,6 +147,7 @@ impl Instance {
             fabric_loader: String::new(),
             quilt_loader: String::new(),
             neoforge_version: String::new(),
+            horizon_version: String::new(),
             jvm_args: map.get("JvmArgs").cloned().unwrap_or_default(),
             game_args: map.get("GameArgs").cloned().unwrap_or_default(),
             java_path: String::new(),
@@ -165,6 +178,7 @@ impl Instance {
                             "net.fabricmc.fabric-loader" => inst.fabric_loader = ver.to_string(),
                             "org.quiltmc.quilt-loader" => inst.quilt_loader = ver.to_string(),
                             "net.neoforged" => inst.neoforge_version = ver.to_string(),
+                            "dev.playhorizon.horizon" => inst.horizon_version = ver.to_string(),
                             _ => {}
                         }
                     }
@@ -232,6 +246,12 @@ impl Instance {
             components.push(json!({
                 "uid": "net.neoforged",
                 "version": self.neoforge_version
+            }));
+        }
+        if self.is_horizon() {
+            components.push(json!({
+                "uid": "dev.playhorizon.horizon",
+                "version": self.horizon_version
             }));
         }
         let pack = json!({ "formatVersion": 1, "components": components });
@@ -311,6 +331,7 @@ pub fn create_instance(
         fabric_loader: String::new(),
         quilt_loader: String::new(),
         neoforge_version: String::new(),
+        horizon_version: String::new(),
         jvm_args: String::new(),
         game_args: String::new(),
         java_path: String::new(),

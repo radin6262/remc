@@ -10,7 +10,7 @@ use crate::http::{self, Job};
 use crate::instances::Instance;
 
 pub const API: &str = "https://api.modrinth.com/v2";
-const META_FILE: &str = ".singlemc-mods.json";
+const META_FILE: &str = ".remc-mods.json";
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct SearchHit {

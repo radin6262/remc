@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-/// All folders used by SingleMC. The layout is the same as a MultiMC data folder.
+/// All folders used by remc. The layout is the same as a MultiMC data folder.
 #[derive(Clone, Debug)]
 pub struct Dirs {
     pub data: PathBuf,
@@ -67,34 +67,34 @@ impl Dirs {
 }
 
 fn data_dir() -> PathBuf {
-    if let Ok(p) = std::env::var("SINGLEMC_DATA") {
+    if let Ok(p) = std::env::var("REMC_DATA") {
         if !p.is_empty() {
             return PathBuf::from(p);
         }
     }
     if cfg!(windows) {
         if let Ok(p) = std::env::var("APPDATA") {
-            return PathBuf::from(p).join("SingleMC");
+            return PathBuf::from(p).join("remc");
         }
     } else if cfg!(target_os = "macos") {
         if let Ok(home) = std::env::var("HOME") {
             return PathBuf::from(home)
                 .join("Library")
                 .join("Application Support")
-                .join("SingleMC");
+                .join("remc");
         }
     } else {
         if let Ok(p) = std::env::var("XDG_DATA_HOME") {
             if !p.is_empty() {
-                return PathBuf::from(p).join("SingleMC");
+                return PathBuf::from(p).join("remc");
             }
         }
         if let Ok(home) = std::env::var("HOME") {
             return PathBuf::from(home)
                 .join(".local")
                 .join("share")
-                .join("SingleMC");
+                .join("remc");
         }
     }
-    PathBuf::from("singlemc-data")
+    PathBuf::from("remc-data")
 }

@@ -10,7 +10,9 @@ use egui::Color32;
 
 use crate::accounts::Accounts;
 use crate::curseforge;
+use crate::export;
 use crate::fabric;
+use crate::horizon;
 use crate::http;
 use crate::instances::{self, Instance, LoaderKind};
 use crate::java::{self, DetectedJava};
@@ -37,6 +39,66 @@ pub enum Event {
     ModIcon { url: String, result: Result<Vec<u8>, String> },
     ModInstall { project_id: String, key: String, result: Result<(String, Vec<String>), String> },
     PackReady { project_id: String, path: PathBuf, result: Result<(), String> },
+    ExportScanned { key: String, result: Result<Vec<export::ExportEntry>, String> },
+    ExportDone { path: PathBuf, result: Result<(), String> },
+}
+
+/// Page numbers in the instance window.
+pub const INST_TAB_LOG: usize = 0;
+pub const INST_TAB_VERSION: usize = 1;
+pub const INST_TAB_MODS: usize = 2;
+pub const INST_TAB_RESOURCE_PACKS: usize = 3;
+pub const INST_TAB_SHADER_PACKS: usize = 4;
+pub const INST_TAB_WORLDS: usize = 5;
+pub const INST_TAB_OTHER_LOGS: usize = 6;
+
+/// Left list in the Add Instance dialog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CreateCategory {
+    Vanilla,
+    Fabric,
+    Quilt,
+    NeoForge,
+    Horizon,
+    Modrinth,
+    CurseForge,
+    Import,
+}
+
+impl CreateCategory {
+    pub fn label(self) -> &'static str {
+        match self {
+            CreateCategory::Vanilla => "Vanilla",
+            CreateCategory::Fabric => "Fabric",
+            CreateCategory::Quilt => "Quilt",
+            CreateCategory::NeoForge => "NeoForge",
+            CreateCategory::Horizon => "Horizon",
+            CreateCategory::Modrinth => "Modrinth",
+            CreateCategory::CurseForge => "CurseForge",
+            CreateCategory::Import => "Import Modpack",
+        }
+    }
+
+    pub fn loader(self) -> Option<LoaderKind> {
+        match self {
+            CreateCategory::Vanilla => Some(LoaderKind::Vanilla),
+            CreateCategory::Fabric => Some(LoaderKind::Fabric),
+            CreateCategory::Quilt => Some(LoaderKind::Quilt),
+            CreateCategory::NeoForge => Some(LoaderKind::NeoForge),
+            CreateCategory::Horizon => Some(LoaderKind::Horizon),
+            _ => None,
+        }
+    }
+
+    pub fn from_loader(loader: LoaderKind) -> CreateCategory {
+        match loader {
+            LoaderKind::Vanilla => CreateCategory::Vanilla,
+            LoaderKind::Fabric => CreateCategory::Fabric,
+            LoaderKind::Quilt => CreateCategory::Quilt,
+            LoaderKind::NeoForge => CreateCategory::NeoForge,
+            LoaderKind::Horizon => CreateCategory::Horizon,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +178,8 @@ pub struct ExploreState {
     pub install_title: String,
     pub install_status: String,
     pub install_frac: f32,
+    /// Selected version in the open project.
+    pub version_idx: usize,
 }
 
 impl Default for ExploreState {
@@ -136,6 +200,7 @@ impl Default for ExploreState {
             install_title: String::new(),
             install_status: String::new(),
             install_frac: 0.0,
+            version_idx: 0,
         }
     }
 }
@@ -169,6 +234,7 @@ pub enum VersionTab {
 
 #[derive(Clone, Debug)]
 pub struct CreateDialog {
+    pub category: CreateCategory,
     pub name: String,
     pub group: String,
     pub icon: String,
@@ -176,6 +242,20 @@ pub struct CreateDialog {
     pub version: String,
     pub loader: LoaderKind,
     pub version_tab: VersionTab,
+}
+
+#[derive(Clone, Debug)]
+pub struct ExportDialog {
+    pub key: String,
+    pub name: String,
+    pub version_id: String,
+    pub out_path: PathBuf,
+    pub entries: Vec<export::ExportEntry>,
+    pub loading: bool,
+    pub exporting: bool,
+    pub error: Option<String>,
+    pub status: String,
+    pub result: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug)]
@@ -227,17 +307,21 @@ pub enum Dialog {
     Delete { key: String },
     DeleteWorld { key: String, name: String, dir: PathBuf },
     CrashReport { key: String, title: String, dir: PathBuf, text: String },
+    Export(ExportDialog),
+    About,
 }
 
 #[derive(Clone, Debug)]
 pub enum Action {
     Select(String),
+    Edit(String),
     Launch(String),
     Kill(String),
     OpenFolder(String),
     Settings(String),
     Copy(String),
     Delete(String),
+    Export(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -258,6 +342,8 @@ pub struct App {
     pub accounts: Accounts,
     pub instances: Vec<Instance>,
     pub selected: Option<String>,
+    /// True while the instance window (page list and pages) is open.
+    pub instance_open: bool,
     pub recent: Vec<String>,
     pub view_mode: ViewMode,
     pub logs: HashMap<String, VecDeque<LogLine>>,
@@ -310,6 +396,7 @@ impl App {
             accounts,
             instances,
             selected,
+            instance_open: false,
             recent: Vec::new(),
             view_mode: ViewMode::Cards,
             logs: HashMap::new(),
@@ -361,6 +448,53 @@ impl App {
         }
         for ev in events {
             match ev {
+                Event::ExportScanned { key, result } => {
+                    let mut message: Option<String> = None;
+                    if let Dialog::Export(d) = &mut self.dialog {
+                        if d.key == key {
+                            d.loading = false;
+                            match result {
+                                Ok(entries) => {
+                                    let found = entries.iter().filter(|e| e.found).count();
+                                    let missing = entries.len().saturating_sub(found);
+                                    d.status = format!(
+                                        "{found} files on Modrinth, {missing} not found."
+                                    );
+                                    d.entries = entries;
+                                }
+                                Err(e) => {
+                                    d.error = Some(e.clone());
+                                    d.status = format!("Scan failed: {e}");
+                                    message = Some(format!("Export scan failed: {e}"));
+                                }
+                            }
+                        }
+                    }
+                    if let Some(m) = message {
+                        self.status = m;
+                    }
+                }
+                Event::ExportDone { path, result } => {
+                    let mut message: Option<String> = None;
+                    if let Dialog::Export(d) = &mut self.dialog {
+                        d.exporting = false;
+                        match result {
+                            Ok(()) => {
+                                d.result = Some(path.clone());
+                                d.status = format!("Exported to {}", path.display());
+                                message = Some(format!("Exported modpack to {}.", path.display()));
+                            }
+                            Err(e) => {
+                                d.error = Some(e.clone());
+                                d.status = format!("Export failed: {e}");
+                                message = Some(format!("Export failed: {e}"));
+                            }
+                        }
+                    }
+                    if let Some(m) = message {
+                        self.status = m;
+                    }
+                }
                 Event::InstallProgress { key, status, frac } => {
                     if let Some(st) = self.installs.get_mut(&key) {
                         st.status = status;
@@ -694,6 +828,7 @@ impl App {
             .map(|m| m.latest.release.clone())
             .unwrap_or_default();
         self.dialog = Dialog::Create(CreateDialog {
+            category: CreateCategory::Vanilla,
             name: "New Instance".to_string(),
             group: String::new(),
             icon: "default".to_string(),
@@ -736,26 +871,40 @@ impl App {
     // ---------- actions ----------
 
     pub fn select_instance(&mut self, key: &str) {
-        self.explore_open = false;
         if self.selected.as_deref() != Some(key) {
             self.selected = Some(key.to_string());
             self.worlds_for = None;
             self.mods_for = None;
             self.ensure_log_loaded(key);
-            if self.tab == 1 {
+            if self.tab == INST_TAB_WORLDS {
                 self.load_worlds();
-            } else if self.tab == 2 {
+            } else if self.tab == INST_TAB_MODS {
                 self.load_mods();
             }
         }
         self.push_recent(key);
     }
 
+    /// Select an instance and open its instance window.
+    pub fn open_instance(&mut self, key: &str) {
+        self.select_instance(key);
+        self.instance_open = true;
+        self.tab = INST_TAB_LOG;
+        self.ensure_log_loaded(key);
+    }
+
+    /// Close the instance window and go back to the instance grid.
+    pub fn close_instance(&mut self) {
+        self.instance_open = false;
+        self.tab = INST_TAB_LOG;
+    }
+
     /// Go back to the Instances overview page.
     pub fn go_instances(&mut self) {
         self.explore_open = false;
+        self.instance_open = false;
         self.selected = None;
-        self.tab = 0;
+        self.tab = INST_TAB_LOG;
         self.worlds_for = None;
         self.mods_for = None;
     }
@@ -788,14 +937,25 @@ impl App {
 
     pub fn go_explore(&mut self) {
         self.explore_open = true;
-        self.selected = None;
-        self.tab = 0;
-        self.worlds_for = None;
-        self.mods_for = None;
         if !self.explore.loading && !self.explore.searched {
             self.explore_search();
         }
         self.explore_refresh_project();
+    }
+
+    /// Open the download dialog on a chosen type and source.
+    pub fn open_explore(&mut self, kind: ExploreKind, source: ExploreSource) {
+        self.explore.mode = kind;
+        self.explore.source = source;
+        self.explore.results.clear();
+        self.explore.total = 0;
+        self.explore.searched = false;
+        self.explore.loading = false;
+        self.explore.error = None;
+        self.explore.open = None;
+        self.explore.version_idx = 0;
+        self.explore_open = true;
+        self.explore_search();
     }
 
     pub fn explore_search(&mut self) {
@@ -899,6 +1059,7 @@ impl App {
             .as_ref()
             .and_then(curseforge::loader_label)
             .unwrap_or("");
+        self.explore.version_idx = 0;
         self.explore.open = Some(OpenProject {
             hit,
             loader: open_loader,
@@ -1037,6 +1198,68 @@ impl App {
 
     pub fn explore_close_project(&mut self) {
         self.explore.open = None;
+        self.explore.version_idx = 0;
+    }
+
+    // ---------- export as .mrpack ----------
+
+    pub fn open_export(&mut self, key: &str) {
+        let Some(inst) = self.instances.iter().find(|i| i.key == key).cloned() else {
+            return;
+        };
+        let name = inst.name.clone();
+        let version_id = if inst.mc_version.is_empty() {
+            "1.0.0".to_string()
+        } else {
+            format!("{}-1.0.0", inst.mc_version)
+        };
+        let file_name = format!("{}.mrpack", export::safe_name(&name));
+        let out_path = self.dirs.data.join("exports").join(file_name);
+        self.dialog = Dialog::Export(ExportDialog {
+            key: key.to_string(),
+            name,
+            version_id,
+            out_path,
+            entries: Vec::new(),
+            loading: true,
+            exporting: false,
+            error: None,
+            status: "Hashing files and checking Modrinth...".to_string(),
+            result: None,
+        });
+        let tx = self.tx.clone();
+        let key2 = key.to_string();
+        std::thread::spawn(move || {
+            let result = export::scan_and_lookup(&inst);
+            let _ = tx.send(Event::ExportScanned { key: key2, result });
+        });
+    }
+
+    pub fn start_export(&mut self, d: &ExportDialog) {
+        let Some(inst) = self.instances.iter().find(|i| i.key == d.key).cloned() else {
+            self.status = "Instance not found.".to_string();
+            return;
+        };
+        let entries = d.entries.clone();
+        let name = d.name.trim().to_string();
+        let version_id = d.version_id.trim().to_string();
+        let out = d.out_path.clone();
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let result = (|| -> Result<(), String> {
+                if name.is_empty() {
+                    return Err("Enter a pack name.".to_string());
+                }
+                if version_id.is_empty() {
+                    return Err("Enter a version.".to_string());
+                }
+                if out.as_os_str().is_empty() {
+                    return Err("Choose an output file.".to_string());
+                }
+                export::write_mrpack(&inst, &name, &version_id, &entries, &out)
+            })();
+            let _ = tx.send(Event::ExportDone { path: out, result });
+        });
     }
 
     /// Open the file picker dialog for a mod version.
@@ -1217,6 +1440,8 @@ impl App {
     pub fn apply_action(&mut self, action: Action) {
         match action {
             Action::Select(k) => self.select_instance(&k),
+            Action::Edit(k) => self.open_instance(&k),
+            Action::Export(k) => self.open_export(&k),
             Action::Launch(k) => {
                 self.select_instance(&k);
                 self.start_launch(k);
@@ -1239,7 +1464,7 @@ impl App {
             self.status = "Enter an instance name.".to_string();
             return;
         }
-        if d.version.is_empty() {
+        if d.version.is_empty() && d.loader != LoaderKind::Horizon {
             self.status = "Select a Minecraft version.".to_string();
             return;
         }
@@ -1251,10 +1476,11 @@ impl App {
                 self.instances.push(inst);
                 instances::sort_instances(&mut self.instances);
                 self.explore_open = false;
+                self.instance_open = true;
                 self.selected = Some(key.clone());
                 self.push_recent(&key);
                 self.ensure_log_loaded(&key);
-                self.tab = 0;
+                self.tab = INST_TAB_LOG;
                 self.worlds_for = None;
                 self.dialog = Dialog::None;
                 self.status = format!("Creating instance {name}...");
@@ -1304,6 +1530,7 @@ impl App {
                             mojang::progress(&tx, &key2, "Finding NeoForge version", 0.005);
                             loader_version = neoforge::fetch_latest(&client, &mc)?;
                         }
+                        LoaderKind::Horizon => {}
                     }
                 }
                 install_version_files(
@@ -1432,6 +1659,7 @@ impl App {
                 self.instances.push(inst);
                 instances::sort_instances(&mut self.instances);
                 self.explore_open = false;
+                self.instance_open = true;
                 self.selected = Some(key.clone());
                 self.push_recent(&key);
                 self.ensure_log_loaded(&key);
@@ -1544,6 +1772,36 @@ impl App {
             self.open_accounts_dialog();
             return;
         };
+        if inst.is_horizon() {
+            if inst.mc_version.is_empty() {
+                self.status = "Horizon is not installed. Use Change Version to install it.".to_string();
+                return;
+            }
+            self.ensure_log_loaded(&key);
+            let pid_res = horizon::launch(
+                &inst,
+                &acc.username,
+                &self.dirs,
+                self.tx.clone(),
+                key.clone(),
+            );
+            match pid_res {
+                Ok(pid) => self.on_launched(
+                    &key,
+                    &inst,
+                    pid,
+                    format!(
+                        "Launching {} with Horizon (offline single-player) for player {} (PID {pid})",
+                        inst.name, acc.username
+                    ),
+                ),
+                Err(e) => {
+                    self.status = format!("Launch failed: {e}");
+                    self.push_log(&key, format!("Launch failed: {e}"), Some(ui::RED));
+                }
+            }
+            return;
+        }
         let java_path = self.effective_java_path(&inst);
         if java_path.is_empty() || !launch::java_matches(&java_path) {
             self.status = "No Java found. Set the Java path in Settings.".to_string();
@@ -1581,43 +1839,46 @@ impl App {
         };
 
         match pid_res {
-            Ok(pid) => {
-                self.running.insert(key.clone(), pid);
-                self.launched_at.insert(key.clone(), SystemTime::now());
-                self.status = format!("{} is running (PID {pid})", inst.name);
-                self.tab = 0;
-                self.logs.insert(key.clone(), VecDeque::new());
-                let log_path = self.dirs.logs.join(format!("{key}.log"));
-                if let Some(p) = log_path.parent() {
-                    let _ = fs::create_dir_all(p);
-                }
-                match OpenOptions::new()
-                    .create(true)
-                    .write(true)
-                    .truncate(true)
-                    .open(&log_path)
-                {
-                    Ok(f) => {
-                        self.log_files.insert(key.clone(), f);
-                    }
-                    Err(_) => {
-                        self.log_files.remove(&key);
-                    }
-                }
-                self.push_log(
-                    &key,
-                    format!(
-                        "Launching {} with Java {} for offline player {} (PID {pid})",
-                        inst.name, java_path, acc.username
-                    ),
-                    Some(ui::GREEN),
-                );
-            }
+            Ok(pid) => self.on_launched(
+                &key,
+                &inst,
+                pid,
+                format!(
+                    "Launching {} with Java {} for offline player {} (PID {pid})",
+                    inst.name, java_path, acc.username
+                ),
+            ),
             Err(e) => {
                 self.status = format!("Launch failed: {e}");
                 self.push_log(&key, format!("Launch failed: {e}"), Some(ui::RED));
             }
         }
+    }
+
+    fn on_launched(&mut self, key: &str, inst: &Instance, pid: u32, detail: String) {
+        self.running.insert(key.to_string(), pid);
+        self.launched_at.insert(key.to_string(), SystemTime::now());
+        self.status = format!("{} is running (PID {pid})", inst.name);
+        self.tab = 0;
+        self.logs.insert(key.to_string(), VecDeque::new());
+        let log_path = self.dirs.logs.join(format!("{key}.log"));
+        if let Some(p) = log_path.parent() {
+            let _ = fs::create_dir_all(p);
+        }
+        match OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(&log_path)
+        {
+            Ok(f) => {
+                self.log_files.insert(key.to_string(), f);
+            }
+            Err(_) => {
+                self.log_files.remove(key);
+            }
+        }
+        self.push_log(key, detail, Some(ui::GREEN));
     }
 
     pub fn kill_instance(&mut self, key: &str) {
@@ -1842,7 +2103,8 @@ impl eframe::App for App {
                 .open
                 .as_ref()
                 .map(|p| p.loading)
-                .unwrap_or(false);
+                .unwrap_or(false)
+            || matches!(&self.dialog, Dialog::Export(d) if d.loading || d.exporting);
         if busy {
             ctx.request_repaint_after(Duration::from_millis(80));
         }
@@ -1866,7 +2128,19 @@ fn install_version_files(
 ) -> Result<(), String> {
     let mut inst = Instance::load(inst_dir)
         .ok_or_else(|| "The instance settings could not be read.".to_string())?;
+    if loader == LoaderKind::Horizon {
+        let (hmc, hver) = horizon::install(dirs, client, tx, key, base, span, java_path)?;
+        inst.mc_version = hmc;
+        inst.horizon_version = hver;
+        inst.fabric_loader.clear();
+        inst.quilt_loader.clear();
+        inst.neoforge_version.clear();
+        inst.save()?;
+        mojang::progress(tx, key, "Download complete", base + span);
+        return Ok(());
+    }
     inst.mc_version = mc.to_string();
+    inst.horizon_version.clear();
     match loader {
         LoaderKind::Vanilla => {
             inst.fabric_loader.clear();
@@ -1888,6 +2162,7 @@ fn install_version_files(
             inst.fabric_loader.clear();
             inst.quilt_loader.clear();
         }
+        LoaderKind::Horizon => {}
     }
     inst.save()?;
     let game_dir = inst_dir.join(".minecraft");
@@ -1921,6 +2196,7 @@ fn install_version_files(
             )?;
             mojang::progress(tx, key, "Download complete", base + span);
         }
+        LoaderKind::Horizon => {}
     }
     Ok(())
 }
