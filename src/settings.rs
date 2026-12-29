@@ -25,7 +25,7 @@ impl Default for Settings {
 
 impl Settings {
     pub fn load(data_dir: &Path) -> Self {
-        fs::read_to_string(data_dir.join("singlemc.json"))
+        fs::read_to_string(data_dir.join("remc.json"))
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default()
@@ -33,7 +33,7 @@ impl Settings {
 
     pub fn save(&self, data_dir: &Path) {
         if let Ok(t) = serde_json::to_string_pretty(self) {
-            let _ = fs::write(data_dir.join("singlemc.json"), t);
+            let _ = fs::write(data_dir.join("remc.json"), t);
         }
     }
 }

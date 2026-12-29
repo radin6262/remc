@@ -3,7 +3,9 @@
 mod accounts;
 mod app;
 mod curseforge;
+mod export;
 mod fabric;
+mod horizon;
 mod http;
 mod instances;
 mod java;
@@ -24,11 +26,11 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1120.0, 720.0])
             .with_min_inner_size([880.0, 560.0])
-            .with_title("SingleMC"),
+            .with_title("remc"),
         ..Default::default()
     };
     eframe::run_native(
-        "SingleMC",
+        "remc",
         options,
         Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
     )

@@ -216,7 +216,7 @@ pub fn build_args(req: &LaunchRequest<'_>) -> Result<Vec<String>, String> {
     let s_launcher_version = env!("CARGO_PKG_VERSION").to_string();
     let s_version_type = res.version_type.clone();
     subs.insert("natives_directory", s_natives.clone());
-    subs.insert("launcher_name", "SingleMC".to_string());
+    subs.insert("launcher_name", "remc".to_string());
     subs.insert("launcher_version", s_launcher_version);
     subs.insert("classpath", classpath.clone());
     subs.insert("classpath_separator", sep.to_string());
