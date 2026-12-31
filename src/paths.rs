@@ -45,6 +45,11 @@ impl Dirs {
         self.meta.join("version_manifest_v2.json")
     }
 
+    /// List of instance folders that live outside the remc instances folder.
+    pub fn links_file(&self) -> PathBuf {
+        self.data.join("links.json")
+    }
+
     pub fn version_json(&self, id: &str) -> PathBuf {
         self.versions.join(id).join(format!("{id}.json"))
     }

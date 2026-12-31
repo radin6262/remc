@@ -6,7 +6,7 @@ use eframe::egui::{
 
 use crate::app::{
     Action, App, CreateCategory, CreateDialog, Dialog, ExploreKind, ExploreSource, ExportDialog,
-    VersionTab, INST_TAB_LOG, INST_TAB_MODS, INST_TAB_OTHER_LOGS, INST_TAB_RESOURCE_PACKS,
+    InstanceSettingsDialog, VersionTab, INST_TAB_LOG, INST_TAB_MODS, INST_TAB_OTHER_LOGS, INST_TAB_RESOURCE_PACKS,
     INST_TAB_SHADER_PACKS, INST_TAB_VERSION, INST_TAB_WORLDS,
 };
 use crate::export::{self, ExportTarget};
@@ -30,8 +30,6 @@ enum Ic {
     Export,
     Copy,
     Delete,
-    Close,
-    Search,
     Download,
     File,
     Version,
@@ -47,7 +45,7 @@ enum Ic {
 }
 
 fn p_icon(p: &egui::Painter, c: egui::Pos2, s: f32, ic: Ic, col: Color32) {
-    let st = Stroke::new(1.5, col);
+    let st = Stroke::new(1.5_f32, col);
     let h = s * 0.5;
     let v = |x: f32, y: f32| c + egui::vec2(x * h, y * h);
     match ic {
@@ -119,14 +117,6 @@ fn p_icon(p: &egui::Painter, c: egui::Pos2, s: f32, ic: Ic, col: Color32) {
             p.line_segment([v(-0.15, -0.25), v(-0.15, 0.4)], st);
             p.line_segment([v(0.15, -0.25), v(0.15, 0.4)], st);
         }
-        Ic::Close => {
-            p.line_segment([v(-0.55, -0.55), v(0.55, 0.55)], st);
-            p.line_segment([v(-0.55, 0.55), v(0.55, -0.55)], st);
-        }
-        Ic::Search => {
-            p.circle_stroke(c + egui::vec2(-h * 0.18, -h * 0.18), s * 0.28, st);
-            p.line_segment([v(0.12, 0.12), v(0.55, 0.55)], st);
-        }
         Ic::Download => {
             p.line_segment([v(0.0, -0.65), v(0.0, 0.3)], st);
             p.line_segment([v(-0.35, 0.0), v(0.0, 0.35)], st);
@@ -173,8 +163,8 @@ fn p_icon(p: &egui::Painter, c: egui::Pos2, s: f32, ic: Ic, col: Color32) {
             p.line_segment([v(-0.32, 0.28), v(0.32, 0.28)], st);
         }
         Ic::Check => {
-            p.line_segment([v(-0.5, 0.0), v(-0.12, 0.38)], Stroke::new(1.7, col));
-            p.line_segment([v(-0.12, 0.38), v(0.55, -0.4)], Stroke::new(1.7, col));
+            p.line_segment([v(-0.5, 0.0), v(-0.12, 0.38)], Stroke::new(1.7_f32, col));
+            p.line_segment([v(-0.12, 0.38), v(0.55, -0.4)], Stroke::new(1.7_f32, col));
         }
         Ic::Refresh => {
             p.circle_stroke(c, s * 0.38, st);
@@ -268,13 +258,13 @@ fn p_wide(ui: &mut Ui, ic: Ic, label: &str, enabled: bool) -> egui::Response {
 fn p_sep(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(9.0, 24.0), egui::Sense::hover());
     ui.painter()
-        .vline(rect.center().x, rect.y_range(), Stroke::new(1.0, BORDER));
+        .vline(rect.center().x, rect.y_range(), Stroke::new(1.0_f32, BORDER));
 }
 
 fn p_vsep(ui: &mut Ui, height: f32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(9.0, height), egui::Sense::hover());
     ui.painter()
-        .vline(rect.center().x, rect.y_range(), Stroke::new(1.0, BORDER));
+        .vline(rect.center().x, rect.y_range(), Stroke::new(1.0_f32, BORDER));
 }
 
 fn p_menu(ui: &mut Ui, ic: Ic, label: &str, add: impl FnOnce(&mut Ui)) {
@@ -302,7 +292,7 @@ fn p_checkbox(ui: &mut Ui, checked: bool) -> egui::Response {
     ui.painter().rect_stroke(
         rect,
         Rounding::same(3.0),
-        Stroke::new(1.0, if checked { SELECTION } else { INPUT_BORDER }),
+        Stroke::new(1.0_f32, if checked { SELECTION } else { INPUT_BORDER }),
     );
     if checked {
         p_icon(ui.painter(), rect.center(), 12.0, Ic::Check, Color32::WHITE);
@@ -372,7 +362,7 @@ fn p_toolbar(ctx: &egui::Context, app: &mut App) {
         .show(ctx, |ui| {
             let r = ui.max_rect();
             ui.painter()
-                .hline(r.x_range(), r.max.y + 4.0, Stroke::new(1.0, BORDER));
+                .hline(r.x_range(), r.max.y + 4.0, Stroke::new(1.0_f32, BORDER));
             let acc_label = app
                 .accounts
                 .active_account()
@@ -461,7 +451,7 @@ fn p_instances(ctx: &egui::Context, app: &mut App) {
         .show(ctx, |ui| {
             let r = ui.max_rect();
             ui.painter()
-                .vline(r.min.x - 8.0, r.y_range(), Stroke::new(1.0, BORDER));
+                .vline(r.min.x - 8.0, r.y_range(), Stroke::new(1.0_f32, BORDER));
             match &inst {
                 Some(i) => {
                     let (irect, _) = ui.allocate_exact_size(
@@ -629,7 +619,7 @@ fn p_instances(ctx: &egui::Context, app: &mut App) {
                         ui.painter().hline(
                             (hrect.min.x + 26.0 + galley.size().x)..=hrect.max.x,
                             hrect.center().y,
-                            Stroke::new(1.0, BORDER),
+                            Stroke::new(1.0_f32, BORDER),
                         );
                         if hresp.clicked() {
                             open = !open;
@@ -693,13 +683,41 @@ fn inst_badge_color(inst: &Instance) -> Color32 {
     }
 }
 
+/// Lay out text at no more than `max_w` pixels. Cut it and add `…` when needed.
+fn fit_galley(
+    painter: &egui::Painter,
+    text: &str,
+    font: FontId,
+    color: Color32,
+    max_w: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let galley = painter.layout_no_wrap(text.to_string(), font.clone(), color);
+    if galley.size().x <= max_w {
+        return galley;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut n = chars.len();
+    while n > 1 {
+        n -= 1;
+        let mut s: String = chars[..n].iter().collect();
+        s = s.trim_end().to_string();
+        s.push('…');
+        let g = painter.layout_no_wrap(s, font.clone(), color);
+        if g.size().x <= max_w {
+            return g;
+        }
+    }
+    painter.layout_no_wrap("…".to_string(), font, color)
+}
+
 fn paint_badge(painter: &egui::Painter, center: egui::Pos2, inst: &Instance, max_w: f32) {
     let color = inst_badge_color(inst);
-    let text = short_text(&inst_badge_text(inst), 22);
-    let galley = painter.layout_no_wrap(
-        text,
+    let galley = fit_galley(
+        painter,
+        &inst_badge_text(inst),
         FontId::new(10.0, FontFamily::Proportional),
         color,
+        (max_w - 12.0).max(10.0),
     );
     let w = (galley.size().x + 12.0).min(max_w);
     let rect = egui::Rect::from_center_size(center, egui::vec2(w, 17.0));
@@ -712,7 +730,7 @@ fn paint_badge(painter: &egui::Painter, center: egui::Pos2, inst: &Instance, max
         rect,
         Rounding::same(3.0),
         Stroke::new(
-            1.0,
+            1.0_f32,
             Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 130),
         ),
     );
@@ -758,12 +776,13 @@ fn p_tile(ui: &mut Ui, app: &App, inst: &Instance) -> Option<Action> {
             ui.painter().rect_filled(fill, Rounding::same(2.0), GREEN);
         }
     }
-    let name = short_text(&inst.name, 20);
     let color = if selected { Color32::WHITE } else { TEXT };
-    let galley = ui.painter().layout_no_wrap(
-        name,
+    let galley = fit_galley(
+        ui.painter(),
+        &inst.name,
         FontId::new(13.0, FontFamily::Proportional),
         color,
+        130.0,
     );
     let cy = rect.min.y + 86.0;
     if selected {
@@ -869,7 +888,7 @@ fn p_instance_window(ctx: &egui::Context, app: &mut App) {
         .show(ctx, |ui| {
             let r = ui.max_rect();
             ui.painter()
-                .hline(r.x_range(), r.min.y - 5.0, Stroke::new(1.0, BORDER));
+                .hline(r.x_range(), r.min.y - 5.0, Stroke::new(1.0_f32, BORDER));
             ui.horizontal(|ui| {
                 if btn_ghost(ui, "Help").clicked() {
                     app.dialog = Dialog::About;
@@ -904,7 +923,7 @@ fn p_instance_window(ctx: &egui::Context, app: &mut App) {
         .show(ctx, |ui| {
             let r = ui.max_rect();
             ui.painter()
-                .vline(r.max.x + 5.0, r.y_range(), Stroke::new(1.0, BORDER));
+                .vline(r.max.x + 5.0, r.y_range(), Stroke::new(1.0_f32, BORDER));
             ui.spacing_mut().item_spacing = egui::vec2(2.0, 2.0);
             let pages: [(&str, Ic, usize); 7] = [
                 ("Minecraft Log", Ic::Logs, INST_TAB_LOG),
@@ -943,7 +962,7 @@ fn p_instance_window(ctx: &egui::Context, app: &mut App) {
         .show(ctx, |ui| {
             let r = ui.max_rect();
             ui.painter()
-                .vline(r.min.x - 8.0, r.y_range(), Stroke::new(1.0, BORDER));
+                .vline(r.min.x - 8.0, r.y_range(), Stroke::new(1.0_f32, BORDER));
             ui.spacing_mut().item_spacing = egui::vec2(2.0, 2.0);
             match app.tab {
                 INST_TAB_VERSION => {
@@ -1134,7 +1153,7 @@ fn p_log_page(ui: &mut Ui, app: &mut App, inst: &Instance, inner_h: f32) {
     let console_h = (inner_h - 34.0).max(60.0);
     egui::Frame::none()
         .fill(BG_ELEVATED)
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(Stroke::new(1.0_f32, BORDER))
         .rounding(Rounding::same(4.0))
         .inner_margin(Margin::same(8.0))
         .show(ui, |ui| {
@@ -1197,7 +1216,7 @@ fn p_version_page(ui: &mut Ui, inst: &Instance) {
     }
     egui::Frame::none()
         .fill(BG_ELEVATED)
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(Stroke::new(1.0_f32, BORDER))
         .rounding(Rounding::same(4.0))
         .inner_margin(Margin::same(10.0))
         .show(ui, |ui| {
@@ -1253,7 +1272,7 @@ fn p_pack_files_page(ui: &mut Ui, inst: &Instance, folder: &str, empty: &str, in
     files.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
     egui::Frame::none()
         .fill(BG_ELEVATED)
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(Stroke::new(1.0_f32, BORDER))
         .rounding(Rounding::same(4.0))
         .inner_margin(Margin::same(8.0))
         .show(ui, |ui| {
@@ -1314,7 +1333,7 @@ fn p_other_logs_page(ui: &mut Ui, app: &App, inst: &Instance, inner_h: f32) {
     }
     egui::Frame::none()
         .fill(BG_ELEVATED)
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(Stroke::new(1.0_f32, BORDER))
         .rounding(Rounding::same(4.0))
         .inner_margin(Margin::same(8.0))
         .show(ui, |ui| {
@@ -1382,7 +1401,7 @@ fn p_source_row(
         ui.painter().rect_filled(rect, Rounding::same(4.0), Color32::from_rgb(22, 22, 22));
     }
     let c = egui::pos2(rect.min.x + 18.0, rect.center().y);
-    ui.painter().circle_stroke(c, 8.0, Stroke::new(2.0, color));
+    ui.painter().circle_stroke(c, 8.0, Stroke::new(2.0_f32, color));
     if source == ExploreSource::Modrinth {
         ui.painter().circle_filled(c, 3.0, color);
     } else {
@@ -1476,7 +1495,7 @@ fn p_explore_dialog(ctx: &egui::Context, app: &mut App) {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let (r, _) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::hover());
                             let c = r.center();
-                            ui.painter().circle_stroke(c, 10.0, Stroke::new(2.2, src_color));
+                            ui.painter().circle_stroke(c, 10.0, Stroke::new(2.2_f32, src_color));
                             if source == ExploreSource::Modrinth {
                                 ui.painter().circle_filled(c, 4.0, src_color);
                             } else {
@@ -1548,7 +1567,7 @@ fn p_explore_dialog(ctx: &egui::Context, app: &mut App) {
                             |ui| {
                         egui::Frame::none()
                             .fill(BG_ELEVATED)
-                            .stroke(Stroke::new(1.0, BORDER))
+                            .stroke(Stroke::new(1.0_f32, BORDER))
                             .rounding(Rounding::same(4.0))
                             .inner_margin(Margin::same(4.0))
                             .show(ui, |ui| {
@@ -1625,7 +1644,7 @@ fn p_explore_dialog(ctx: &egui::Context, app: &mut App) {
                             |ui| {
                         egui::Frame::none()
                             .fill(BG_ELEVATED)
-                            .stroke(Stroke::new(1.0, BORDER))
+                            .stroke(Stroke::new(1.0_f32, BORDER))
                             .rounding(Rounding::same(4.0))
                             .inner_margin(Margin::same(8.0))
                             .show(ui, |ui| {
@@ -1821,6 +1840,7 @@ pub fn create_dialog(ctx: &egui::Context, app: &mut App, d: &mut CreateDialog) {
     let mut refresh = false;
     let mut browse_pack: Option<ExploreSource> = None;
     let mut import_pack = false;
+    let mut link_inst = false;
     let cats = [
         CreateCategory::Vanilla,
         CreateCategory::Fabric,
@@ -1830,6 +1850,7 @@ pub fn create_dialog(ctx: &egui::Context, app: &mut App, d: &mut CreateDialog) {
         CreateCategory::Modrinth,
         CreateCategory::CurseForge,
         CreateCategory::Import,
+        CreateCategory::Link,
     ];
     egui::Window::new("Add Instance")
         .collapsible(false)
@@ -1908,7 +1929,7 @@ pub fn create_dialog(ctx: &egui::Context, app: &mut App, d: &mut CreateDialog) {
                         ui.add_space(4.0);
                         egui::Frame::none()
                             .fill(BG_ELEVATED)
-                            .stroke(Stroke::new(1.0, BORDER))
+                            .stroke(Stroke::new(1.0_f32, BORDER))
                             .rounding(Rounding::same(4.0))
                             .inner_margin(Margin::same(4.0))
                             .show(ui, |ui| {
@@ -1982,7 +2003,7 @@ pub fn create_dialog(ctx: &egui::Context, app: &mut App, d: &mut CreateDialog) {
                         if btn_primary(ui, "Browse ModPacks").clicked() {
                             browse_pack = Some(src);
                         }
-                    } else {
+                    } else if d.category == CreateCategory::Import {
                         ui.add_space(10.0);
                         ui.label(RichText::new("Import Modpack").size(16.0).strong().color(TEXT));
                         ui.add_space(6.0);
@@ -1990,6 +2011,17 @@ pub fn create_dialog(ctx: &egui::Context, app: &mut App, d: &mut CreateDialog) {
                         ui.add_space(12.0);
                         if btn_primary(ui, "Choose Modpack File...").clicked() {
                             import_pack = true;
+                        }
+                    } else {
+                        ui.add_space(10.0);
+                        ui.label(RichText::new("Link Instance").size(16.0).strong().color(TEXT));
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Link an existing Prism or MultiMC instance folder. remc uses the folder where it is. Files are not moved or copied.").size(13.0).color(TEXT_MUTED));
+                        ui.add_space(8.0);
+                        ui.label(RichText::new("Choose the folder of one instance, for example PrismLauncher/instances/My Instance. It must contain instance.cfg.").size(13.0).color(TEXT_MUTED));
+                        ui.add_space(12.0);
+                        if btn_primary(ui, "Choose Instance Folder...").clicked() {
+                            link_inst = true;
                         }
                     }
                 });
@@ -2026,6 +2058,9 @@ pub fn create_dialog(ctx: &egui::Context, app: &mut App, d: &mut CreateDialog) {
     } else if import_pack {
         app.dialog = Dialog::None;
         app.open_modpack_picker();
+    } else if link_inst {
+        app.dialog = Dialog::None;
+        app.link_instance_picker();
     } else if submit {
         app.dialog = Dialog::Create(d.clone());
         app.create_from_dialog(d);
@@ -2033,142 +2068,6 @@ pub fn create_dialog(ctx: &egui::Context, app: &mut App, d: &mut CreateDialog) {
         app.dialog = Dialog::None;
     } else if matches!(app.dialog, Dialog::Create(_)) {
         app.dialog = Dialog::Create(d.clone());
-    }
-}
-
-#[allow(dead_code)]
-fn settings_dialog_old(ctx: &egui::Context, app: &mut App, s: &mut crate::settings::Settings) {
-    let mut submit = false;
-    let mut cancel = false;
-    let mut redetect = false;
-    let mut open_java = false;
-    egui::Window::new("Settings")
-        .collapsible(false)
-        .resizable(false)
-        .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-        .default_width(660.0)
-        .show(ctx, |ui| {
-            let tid = ui.make_persistent_id("p_settings_tab");
-            let mut tab = ui.memory(|m| m.data.get_temp::<usize>(tid)).unwrap_or(0);
-            ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(160.0);
-                    ui.spacing_mut().item_spacing = egui::vec2(2.0, 2.0);
-                    if p_page_item(ui, Ic::Settings, "Java", tab == 0).clicked() {
-                        tab = 0;
-                    }
-                    if p_page_item(ui, Ic::Version, "Memory and JVM", tab == 1).clicked() {
-                        tab = 1;
-                    }
-                });
-                p_vsep(ui, 250.0);
-                ui.vertical(|ui| {
-                    ui.set_width(450.0);
-                    match tab {
-                        0 => {
-                            ui.label(RichText::new("Java").size(15.0).strong().color(TEXT));
-                            ui.add_space(6.0);
-                            egui::Grid::new("p_set_java_grid")
-                                .num_columns(2)
-                                .spacing([10.0, 8.0])
-                                .show(ui, |ui| {
-                                    ui.label("Java runtime:");
-                                    egui::ComboBox::from_id_salt("p_global_java_combo")
-                                        .width(320.0)
-                                        .selected_text(java_label(app, &s.java_path))
-                                        .show_ui(ui, |ui| {
-                                            if ui.selectable_label(s.java_path.is_empty(), "Automatic (newest Java found)").clicked() {
-                                                s.java_path.clear();
-                                            }
-                                            for j in &app.javas {
-                                                let p = j.path.clone();
-                                                let label = format!("Java {}  —  {}", j.version, p);
-                                                if ui.selectable_label(s.java_path == p, label).clicked() {
-                                                    s.java_path = p;
-                                                }
-                                            }
-                                        });
-                                    ui.end_row();
-                                    ui.label("Java path:");
-                                    ui.add(egui::TextEdit::singleline(&mut s.java_path).desired_width(320.0).hint_text("Leave empty for automatic"));
-                                    ui.end_row();
-                                });
-                            ui.add_space(8.0);
-                            ui.horizontal(|ui| {
-                                if btn_secondary_small(ui, "Detect Java Again").clicked() {
-                                    redetect = true;
-                                }
-                                if btn_secondary_small(ui, "Open Data Folder").clicked() {
-                                    open_java = true;
-                                }
-                            });
-                            if !app.javas_loaded {
-                                ui.add_space(4.0);
-                                ui.label(RichText::new("Looking for Java installations...").size(13.0).color(TEXT_MUTED));
-                            } else if app.javas.is_empty() {
-                                ui.add_space(4.0);
-                                ui.label(RichText::new("No Java found. Install Java 17 or 21, or type the path to java.exe.").size(13.0).color(YELLOW));
-                            }
-                        }
-                        _ => {
-                            ui.label(RichText::new("Memory and JVM defaults").size(15.0).strong().color(TEXT));
-                            ui.add_space(6.0);
-                            egui::Grid::new("p_set_mem_grid")
-                                .num_columns(2)
-                                .spacing([10.0, 8.0])
-                                .show(ui, |ui| {
-                                    ui.label("Minimum memory (MB):");
-                                    ui.add(egui::DragValue::new(&mut s.min_mem_mb).range(128..=65536));
-                                    ui.end_row();
-                                    ui.label("Maximum memory (MB):");
-                                    ui.add(egui::DragValue::new(&mut s.max_mem_mb).range(128..=65536));
-                                    ui.end_row();
-                                    ui.label("JVM arguments:");
-                                    ui.add(egui::TextEdit::singleline(&mut s.jvm_args).desired_width(320.0));
-                                    ui.end_row();
-                                });
-                        }
-                    }
-                });
-            });
-            ui.memory_mut(|m| m.data.insert_temp(tid, tab));
-            ui.add_space(10.0);
-            ui.separator();
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if btn_secondary(ui, "Cancel").clicked() {
-                        cancel = true;
-                    }
-                    if btn_primary(ui, "OK").clicked() {
-                        submit = true;
-                    }
-                });
-            });
-        });
-
-    if redetect {
-        app.javas_loaded = false;
-        let tx = app.tx.clone();
-        std::thread::spawn(move || {
-            let list = crate::java::detect();
-            let _ = tx.send(Event::Javas(list));
-        });
-    }
-    if open_java {
-        crate::app::open_path(&app.dirs.java);
-    }
-    if submit {
-        if s.min_mem_mb > s.max_mem_mb {
-            s.max_mem_mb = s.min_mem_mb;
-        }
-        app.settings = s.clone();
-        app.settings.save(&app.dirs.data);
-        app.dialog = Dialog::None;
-    } else if cancel {
-        app.dialog = Dialog::None;
-    } else if matches!(app.dialog, Dialog::GlobalSettings(_)) {
-        app.dialog = Dialog::GlobalSettings(s.clone());
     }
 }
 
@@ -2436,7 +2335,7 @@ pub fn export_dialog(ctx: &egui::Context, app: &mut App, d: &mut ExportDialog) {
             ui.add_space(4.0);
             egui::Frame::none()
                 .fill(BG_ELEVATED)
-                .stroke(Stroke::new(1.0, BORDER))
+                .stroke(Stroke::new(1.0_f32, BORDER))
                 .rounding(Rounding::same(4.0))
                 .inner_margin(Margin::same(6.0))
                 .show(ui, |ui| {
@@ -2609,7 +2508,7 @@ fn p_setting_head(ui: &mut Ui, title: &str, desc: &str) {
 fn p_setting_card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     egui::Frame::none()
         .fill(BG_ELEVATED)
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(Stroke::new(1.0_f32, BORDER))
         .rounding(Rounding::same(6.0))
         .inner_margin(Margin::same(12.0))
         .show(ui, |ui| {
@@ -2916,6 +2815,14 @@ pub fn instance_settings_dialog(
                                         open_dir = true;
                                     }
                                 });
+                                if dlg.edit.linked {
+                                    ui.add_space(6.0);
+                                    ui.label(
+                                        RichText::new("Linked instance. The files stay in the original folder.")
+                                            .size(12.0)
+                                            .color(GREEN),
+                                    );
+                                }
                             });
                         }
                         1 => {

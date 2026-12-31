@@ -53,6 +53,8 @@ pub struct Instance {
     /// 0 = default window size.
     pub win_width: u32,
     pub win_height: u32,
+    /// True when the folder is outside the remc instances folder (linked).
+    pub linked: bool,
 }
 
 impl Instance {
@@ -155,6 +157,7 @@ impl Instance {
             max_mem: 0,
             win_width: 0,
             win_height: 0,
+            linked: false,
         };
         if is_true(map.get("OverrideJava")) {
             inst.java_path = map.get("JavaPath").cloned().unwrap_or_default();
@@ -339,9 +342,70 @@ pub fn create_instance(
         max_mem: 0,
         win_width: 0,
         win_height: 0,
+        linked: false,
     };
     inst.save()?;
     Ok(inst)
+}
+
+/// Remove the Windows `\\?\` prefix from a canonical path.
+pub fn clean_path(p: PathBuf) -> PathBuf {
+    let s = p.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\") {
+        if rest.len() >= 2 && rest.as_bytes()[1] == b':' {
+            return PathBuf::from(rest.to_string());
+        }
+    }
+    p
+}
+
+/// Load the linked instance folders from `links.json`.
+pub fn load_links(file: &Path) -> Vec<Instance> {
+    let Ok(text) = fs::read_to_string(file) else {
+        return Vec::new();
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&text) else {
+        return Vec::new();
+    };
+    let Some(arr) = v.as_array() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in arr {
+        let key = item.get("key").and_then(|x| x.as_str()).unwrap_or("");
+        let path = item.get("path").and_then(|x| x.as_str()).unwrap_or("");
+        if path.is_empty() {
+            continue;
+        }
+        let dir = clean_path(PathBuf::from(path));
+        if let Some(mut inst) = Instance::load(&dir) {
+            if !key.is_empty() {
+                inst.key = key.to_string();
+            }
+            inst.linked = true;
+            out.push(inst);
+        }
+    }
+    out
+}
+
+/// Write every linked instance of the list to `links.json`.
+pub fn save_links(file: &Path, instances: &[Instance]) -> Result<(), String> {
+    let arr: Vec<Value> = instances
+        .iter()
+        .filter(|i| i.linked)
+        .map(|i| {
+            json!({
+                "key": i.key,
+                "path": i.dir.to_string_lossy(),
+            })
+        })
+        .collect();
+    let text = serde_json::to_string_pretty(&arr).map_err(|e| e.to_string())?;
+    if let Some(p) = file.parent() {
+        let _ = fs::create_dir_all(p);
+    }
+    fs::write(file, text).map_err(|e| e.to_string())
 }
 
 pub fn load_all(instances_dir: &Path) -> Vec<Instance> {

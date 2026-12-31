@@ -21,7 +21,6 @@ pub struct LaunchRequest<'a> {
     pub settings: &'a Settings,
     pub dirs: &'a Dirs,
     pub java_path: &'a str,
-    pub java_major: Option<u32>,
 }
 
 fn expand(value: &serde_json::Value, subs: &HashMap<&str, String>) -> Vec<String> {
