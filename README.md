@@ -1,4 +1,4 @@
-# remc
+# ReMC
 
 Native launcher for Minecraft: Java Edition.
 
