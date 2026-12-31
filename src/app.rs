@@ -63,6 +63,7 @@ pub enum CreateCategory {
     Modrinth,
     CurseForge,
     Import,
+    Link,
 }
 
 impl CreateCategory {
@@ -76,6 +77,7 @@ impl CreateCategory {
             CreateCategory::Modrinth => "Modrinth",
             CreateCategory::CurseForge => "CurseForge",
             CreateCategory::Import => "Import Modpack",
+            CreateCategory::Link => "Link Instance",
         }
     }
 
@@ -90,15 +92,6 @@ impl CreateCategory {
         }
     }
 
-    pub fn from_loader(loader: LoaderKind) -> CreateCategory {
-        match loader {
-            LoaderKind::Vanilla => CreateCategory::Vanilla,
-            LoaderKind::Fabric => CreateCategory::Fabric,
-            LoaderKind::Quilt => CreateCategory::Quilt,
-            LoaderKind::NeoForge => CreateCategory::NeoForge,
-            LoaderKind::Horizon => CreateCategory::Horizon,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,8 +146,6 @@ pub enum PackKind {
 #[derive(Clone, Debug)]
 pub struct OpenProject {
     pub hit: modrinth::SearchHit,
-    pub loader: String,
-    pub mc: String,
     pub versions: Vec<modrinth::ModVersion>,
     pub loading: bool,
     pub error: Option<String>,
@@ -273,7 +264,6 @@ pub struct ModpackDialog {
 
 #[derive(Clone, Debug)]
 pub struct InstanceSettingsDialog {
-    pub key: String,
     pub edit: Instance,
     pub tab: usize,
     /// Target version for the Version tab.
@@ -318,16 +308,9 @@ pub enum Action {
     Launch(String),
     Kill(String),
     OpenFolder(String),
-    Settings(String),
     Copy(String),
     Delete(String),
     Export(String),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ViewMode {
-    Cards,
-    List,
 }
 
 #[derive(Clone, Debug)]
@@ -345,7 +328,6 @@ pub struct App {
     /// True while the instance window (page list and pages) is open.
     pub instance_open: bool,
     pub recent: Vec<String>,
-    pub view_mode: ViewMode,
     pub logs: HashMap<String, VecDeque<LogLine>>,
     pub log_files: HashMap<String, File>,
     pub running: HashMap<String, u32>,
@@ -384,7 +366,24 @@ impl App {
             accounts.add_offline("Player");
             accounts.save(&dirs.data);
         }
-        let instances = instances::load_all(&dirs.instances);
+        let mut instances = instances::load_all(&dirs.instances);
+        for mut inst in instances::load_links(&dirs.links_file()) {
+            if instances.iter().any(|i| i.dir == inst.dir) {
+                continue;
+            }
+            if instances.iter().any(|i| i.key == inst.key) {
+                let base = inst.key.clone();
+                let mut n = 1;
+                let mut key = format!("{base} ({n})");
+                while instances.iter().any(|i| i.key == key) {
+                    n += 1;
+                    key = format!("{base} ({n})");
+                }
+                inst.key = key;
+            }
+            instances.push(inst);
+        }
+        instances::sort_instances(&mut instances);
         let selected: Option<String> = None;
         let (tx, rx) = mpsc::channel();
         let manifest = mojang::load_cached_manifest(&dirs);
@@ -398,7 +397,6 @@ impl App {
             selected,
             instance_open: false,
             recent: Vec::new(),
-            view_mode: ViewMode::Cards,
             logs: HashMap::new(),
             log_files: HashMap::new(),
             running: HashMap::new(),
@@ -507,7 +505,11 @@ impl App {
                         self.status = "Install complete.".to_string();
                         if let Some(inst) = self.instances.iter_mut().find(|i| i.key == key) {
                             if let Some(fresh) = Instance::load(&inst.dir) {
+                                let key = inst.key.clone();
+                                let linked = inst.linked;
                                 *inst = fresh;
+                                inst.key = key;
+                                inst.linked = linked;
                             }
                         }
                         instances::sort_instances(&mut self.instances);
@@ -859,7 +861,6 @@ impl App {
             return;
         };
         self.dialog = Dialog::InstanceSettings(InstanceSettingsDialog {
-            key: key.to_string(),
             mc_version: inst.mc_version.clone(),
             loader: inst.loader(),
             apply_version: false,
@@ -899,16 +900,6 @@ impl App {
         self.tab = INST_TAB_LOG;
     }
 
-    /// Go back to the Instances overview page.
-    pub fn go_instances(&mut self) {
-        self.explore_open = false;
-        self.instance_open = false;
-        self.selected = None;
-        self.tab = INST_TAB_LOG;
-        self.worlds_for = None;
-        self.mods_for = None;
-    }
-
     // ---------- mod explorer (Modrinth) ----------
 
     /// Instance for the current Explore tab: the chosen target, the selected
@@ -933,14 +924,6 @@ impl App {
             }
         }
         self.instances.iter().find(|i| ok(i))
-    }
-
-    pub fn go_explore(&mut self) {
-        self.explore_open = true;
-        if !self.explore.loading && !self.explore.searched {
-            self.explore_search();
-        }
-        self.explore_refresh_project();
     }
 
     /// Open the download dialog on a chosen type and source.
@@ -1046,15 +1029,6 @@ impl App {
             .as_ref()
             .map(|i| i.mc_version.clone())
             .unwrap_or_default();
-        let open_loader = match kind {
-            ExploreKind::Modpack => "modpack".to_string(),
-            ExploreKind::ResourcePack => "resourcepack".to_string(),
-            ExploreKind::ShaderPack => "shader".to_string(),
-            ExploreKind::Mod => match inst.as_ref().and_then(modrinth::loader_for) {
-                Some(l) => l.to_string(),
-                None => return,
-            },
-        };
         let cf_loader = inst
             .as_ref()
             .and_then(curseforge::loader_label)
@@ -1062,8 +1036,6 @@ impl App {
         self.explore.version_idx = 0;
         self.explore.open = Some(OpenProject {
             hit,
-            loader: open_loader,
-            mc: mc.clone(),
             versions: Vec::new(),
             loading: true,
             error: None,
@@ -1186,19 +1158,6 @@ impl App {
                 result: res,
             });
         });
-    }
-
-    /// Reload the open project version list, for example after the target changed.
-    pub fn explore_refresh_project(&mut self) {
-        let Some(open) = self.explore.open.take() else {
-            return;
-        };
-        self.explore_open_project(open.hit);
-    }
-
-    pub fn explore_close_project(&mut self) {
-        self.explore.open = None;
-        self.explore.version_idx = 0;
     }
 
     // ---------- export as .mrpack ----------
@@ -1452,7 +1411,6 @@ impl App {
                     open_path(&inst.minecraft_dir());
                 }
             }
-            Action::Settings(k) => self.open_instance_settings(&k),
             Action::Copy(k) => self.copy_instance(&k),
             Action::Delete(k) => self.dialog = Dialog::Delete { key: k },
         }
@@ -1833,7 +1791,6 @@ impl App {
                 settings: &self.settings,
                 dirs: &self.dirs,
                 java_path: &java_path,
-                java_major: major,
             };
             launch::launch(&req, self.tx.clone(), key.clone())
         };
@@ -1909,6 +1866,7 @@ impl App {
             inst.key = new_key.clone();
             inst.dir = new_dir;
             inst.name = new_name;
+            inst.linked = false;
             if let Err(e) = inst.save() {
                 self.status = format!("Copy failed: {e}");
                 return;
@@ -1932,10 +1890,15 @@ impl App {
             self.status = "Cannot delete an instance that is installing.".to_string();
             return;
         }
+        let mut was_linked = false;
         if let Some(inst) = self.instances.iter().find(|i| i.key == key) {
-            if let Err(e) = fs::remove_dir_all(&inst.dir) {
-                self.status = format!("Delete failed: {e}");
-                return;
+            was_linked = inst.linked;
+            // A linked instance is not deleted. Only the link is removed.
+            if !inst.linked {
+                if let Err(e) = fs::remove_dir_all(&inst.dir) {
+                    self.status = format!("Delete failed: {e}");
+                    return;
+                }
             }
         }
         self.instances.retain(|i| i.key != key);
@@ -1957,7 +1920,61 @@ impl App {
         } else {
             self.tab = 0;
         }
-        self.status = "Instance deleted.".to_string();
+        if was_linked {
+            let _ = instances::save_links(&self.dirs.links_file(), &self.instances);
+            self.status = "Link removed. The instance folder stays in place.".to_string();
+        } else {
+            self.status = "Instance deleted.".to_string();
+        }
+    }
+
+    /// Pick an existing Prism or MultiMC instance folder and link it.
+    pub fn link_instance_picker(&mut self) {
+        if let Some(dir) = rfd::FileDialog::new()
+            .set_title("Choose an instance folder")
+            .pick_folder()
+        {
+            self.link_instance(dir);
+        }
+    }
+
+    /// Add an existing instance folder (for example from Prism Launcher) as a link.
+    /// The folder is used in place and is not moved or copied.
+    pub fn link_instance(&mut self, dir: PathBuf) {
+        let dir = instances::clean_path(fs::canonicalize(&dir).unwrap_or(dir));
+        if !dir.join("instance.cfg").is_file() {
+            self.status = "That folder is not an instance: instance.cfg is missing.".to_string();
+            return;
+        }
+        if let Some(existing) = self.instances.iter().find(|i| i.linked && i.dir == dir) {
+            self.status = format!("{} is already linked.", existing.name);
+            self.select_instance(&existing.key.clone());
+            return;
+        }
+        let Some(mut inst) = Instance::load(&dir) else {
+            self.status = "Could not read the instance settings.".to_string();
+            return;
+        };
+        let base = instances::sanitize_dir_name(&inst.key);
+        let mut key = instances::unique_key(&self.dirs.instances, &base, None);
+        let mut n = 1;
+        while self.instances.iter().any(|i| i.key == key) {
+            n += 1;
+            key = format!("{base} ({n})");
+        }
+        inst.key = key.clone();
+        inst.dir = dir;
+        inst.linked = true;
+        let name = inst.name.clone();
+        self.instances.push(inst);
+        instances::sort_instances(&mut self.instances);
+        if let Err(e) = instances::save_links(&self.dirs.links_file(), &self.instances) {
+            self.instances.retain(|i| i.key != key);
+            self.status = format!("Could not save the link: {e}");
+            return;
+        }
+        self.select_instance(&key);
+        self.status = format!("Linked instance {name}.");
     }
 
     /// Save the instance settings dialog. Renames the folder when the name changed.
@@ -1972,7 +1989,8 @@ impl App {
             return Err("The instance needs a name.".to_string());
         }
         let mut final_key = old.key.clone();
-        if new.name != old.name {
+        // A linked instance keeps its folder. Only save the settings there.
+        if new.name != old.name && !old.linked {
             let new_key = instances::unique_key(
                 &self.dirs.instances,
                 &instances::sanitize_dir_name(&new.name),

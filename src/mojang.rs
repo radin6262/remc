@@ -545,7 +545,7 @@ pub struct ResolvedVersion {
 pub fn resolve_version(dirs: &Dirs, profile_id: &str) -> Result<ResolvedVersion, String> {
     let mut chain: Vec<VersionJson> = Vec::new();
     let mut cur = profile_id.to_string();
-    let mut base_id;
+    let base_id;
     loop {
         let path = dirs.version_json(&cur);
         let text = fs::read_to_string(&path).map_err(|_| {

@@ -732,7 +732,6 @@ pub fn pack_index(
     }
     Ok(modpack::PackIndex {
         name: root.name,
-        version_id: root.version,
         files,
         dependencies: HashMap::new(),
     })

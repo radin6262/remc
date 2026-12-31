@@ -80,10 +80,6 @@ impl Accounts {
         acc
     }
 
-    pub fn find_by_name(&self, name: &str) -> Option<&Account> {
-        self.list.iter().find(|a| a.username == name)
-    }
-
     pub fn remove(&mut self, id: &str) {
         self.list.retain(|a| a.id != id);
         if self.active.as_deref() == Some(id) {

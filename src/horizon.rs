@@ -98,11 +98,6 @@ fn save_info(dirs: &Dirs, info: &HorizonBuild) -> Result<(), String> {
     fs::write(info_path(dirs), text).map_err(|e| e.to_string())
 }
 
-pub fn is_installed(dirs: &Dirs) -> bool {
-    client_exe(dirs).is_file()
-        && prepared_dir(dirs).join("horizon-resources.json").is_file()
-}
-
 /// Download and prepare Horizon. Returns `(minecraft_version, horizon_version)`.
 pub fn install(
     dirs: &Dirs,

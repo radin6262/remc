@@ -13,8 +13,6 @@ use crate::mojang;
 pub struct PackEnv {
     #[serde(default)]
     pub client: String,
-    #[serde(default)]
-    pub server: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -33,8 +31,6 @@ pub struct PackFile {
 pub struct PackIndex {
     #[serde(default)]
     pub name: String,
-    #[serde(default)]
-    pub version_id: String,
     #[serde(default)]
     pub files: Vec<PackFile>,
     #[serde(default)]
